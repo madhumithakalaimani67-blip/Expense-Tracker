@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Premium Expense Tracker</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
+    
+    <!-- React and ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Axios for HTTP requests -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const Header = () => (
+            <h1 class="title">Expense Tracker</h1>
+        );
+
+        const Balance = ({ transactions }) => {
+            const amounts = transactions.map(t => t.amount);
+            const total = amounts.reduce((acc, item) => (acc += item), 0).toFixed(2);
+            
+            return (
+                <div className="balance-card">
+                    <h4>Your Balance</h4>
+                    <h1>${total}</h1>
+                </div>
+            )
+        };
+
+        const IncomeExpenses = ({ transactions }) => {
+            const amounts = transactions.map(t => t.amount);
+            const income = amounts.filter(item => item > 0).reduce((acc, item) => (acc += item), 0).toFixed(2);
+            const expense = (amounts.filter(item => item < 0).reduce((acc, item) => (acc += item), 0) * -1).toFixed(2);
+
+            return (
+                <div className="inc-exp-container">
+                    <div>
+                        <h4>Income</h4>
+                        <p className="money plus">+${income}</p>
+                    </div>
+                    <div>
+                        <h4>Expense</h4>
+                        <p className="money minus">-${expense}</p>
+                    </div>
+                </div>
+            )
+        };
+
+        const TransactionItem = ({ transaction, onDelete }) => {
+            const sign = transaction.amount < 0 ? '-' : '+';
+            const dateStr = new Date(transaction.date).toLocaleDateString();
+
+            return (
+                <li className={transaction.amount < 0 ? 'minus' : 'plus'}>
+                    <div>
+                        <span>{transaction.text}</span>
+                        <span className="date">{dateStr}</span>
+                    </div>
+                    <span>{sign}${Math.abs(transaction.amount).toFixed(2)}</span>
+                    <button onClick={() => onDelete(transaction.id)} className="delete-btn">x</button>
+                </li>
+            )
+        };
+
+        const TransactionList = ({ transactions, onDelete }) => (
+            <>
+                <h3 className="section-title">History</h3>
+                {transactions.length > 0 ? (
+                    <ul className="list">
+                        {transactions.map(transaction => (
+                            <TransactionItem key={transaction.id} transaction={transaction} onDelete={onDelete} />
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="empty-state">No transactions yet. Add one below!</p>
+                )}
+            </>
+        );
+
+        const AddTransaction = ({ onAdd }) => {
+            const [text, setText] = useState('');
+            const [amount, setAmount] = useState('');
+
+            const onSubmit = e => {
+                e.preventDefault();
+                if (!text || !amount) return;
+                
+                onAdd({ text, amount: parseFloat(amount) });
+                setText('');
+                setAmount('');
+            };
+
+            return (
+                <>
+                    <h3 className="section-title">Add new transaction</h3>
+                    <form onSubmit={onSubmit}>
+                        <div className="form-control">
+                            <label htmlFor="text">Description</label>
+                            <input 
+                                type="text" 
+                                id="text" 
+                                value={text} 
+                                onChange={(e) => setText(e.target.value)} 
+                                placeholder="Enter description..." 
+                            />
+                        </div>
+                        <div className="form-control">
+                            <label htmlFor="amount">
+                                Amount <br />
+                                (negative - expense, positive - income)
+                            </label>
+                            <input 
+                                type="number" 
+                                id="amount" 
+                                value={amount} 
+                                onChange={(e) => setAmount(e.target.value)} 
+                                placeholder="Enter amount..." 
+                                step="0.01"
+                            />
+                        </div>
+                        <button className="btn">Add Transaction</button>
+                    </form>
+                </>
+            )
+        };
+
+        const App = () => {
+            const [transactions, setTransactions] = useState([]);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const fetchTransactions = async () => {
+                    try {
+                        const res = await axios.get('/api/transactions');
+                        setTransactions(res.data);
+                    } catch (err) {
+                        console.error('Error fetching transactions:', err);
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+                fetchTransactions();
+            }, []);
+
+            const addTransaction = async (transaction) => {
+                try {
+                    const res = await axios.post('/api/transactions', transaction);
+                    setTransactions([res.data, ...transactions]);
+                } catch (err) {
+                    console.error('Error adding transaction:', err);
+                }
+            };
+
+            const deleteTransaction = async (id) => {
+                try {
+                    await axios.delete(`/api/transactions/${id}`);
+                    setTransactions(transactions.filter(t => t.id !== id));
+                } catch (err) {
+                    console.error('Error deleting transaction:', err);
+                }
+            };
+
+            return (
+                <div className="container">
+                    <Header />
+                    {loading ? (
+                        <p style={{textAlign: 'center', color: 'var(--text-secondary)'}}>Loading...</p>
+                    ) : (
+                        <>
+                            <Balance transactions={transactions} />
+                            <IncomeExpenses transactions={transactions} />
+                            <TransactionList transactions={transactions} onDelete={deleteTransaction} />
+                            <AddTransaction onAdd={addTransaction} />
+                        </>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
