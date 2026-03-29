@@ -23,23 +23,111 @@
     <script type="text/babel">
         const { useState, useEffect } = React;
 
-        const Header = () => (
-            <h1 class="title">Expense Tracker</h1>
+        // Ensure Axios sends cookies to Flask securely
+        axios.defaults.withCredentials = true;
+
+        const Header = ({ user, onLogout, onChangeCurrency }) => (
+            <div className="header">
+                <h1 className="title">Expense Tracker</h1>
+                {user && (
+                    <div className="user-controls">
+                        <select 
+                            className="currency-selector" 
+                            value={user.currency || '$'} 
+                            onChange={(e) => onChangeCurrency(e.target.value)}
+                            title="Select Currency"
+                        >
+                            <option value="$">US Dollar ($)</option>
+                            <option value="₹">Indian Rupee (₹)</option>
+                            <option value="€">Euro (€)</option>
+                            <option value="£">British Pound (£)</option>
+                            <option value="¥">Japanese Yen (¥)</option>
+                        </select>
+                        <span className="user-email">{user.email}</span>
+                        <button className="btn-small btn-logout" onClick={onLogout}>Logout</button>
+                    </div>
+                )}
+            </div>
         );
 
-        const Balance = ({ transactions }) => {
+        const AuthForm = ({ onLogin }) => {
+            const [isLogin, setIsLogin] = useState(true);
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setError('');
+                if (!email || !password) {
+                    setError('Please enter both email and password.');
+                    return;
+                }
+
+                setLoading(true);
+                const endpoint = isLogin ? '/api/login' : '/api/register';
+                try {
+                    const res = await axios.post(endpoint, { email, password });
+                    onLogin(res.data.user);
+                } catch (err) {
+                    setError(err.response?.data?.error || 'An error occurred.');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="auth-card">
+                    <h2 style={{textAlign: 'center', marginBottom: '20px'}}>
+                        {isLogin ? 'Welcome Back' : 'Create an Account'}
+                    </h2>
+                    {error && <div className="error-box">{error}</div>}
+                    <form onSubmit={handleSubmit}>
+                        <div className="form-control">
+                            <label htmlFor="email">Email</label>
+                            <input 
+                                type="email" 
+                                id="email" 
+                                value={email} 
+                                onChange={(e) => setEmail(e.target.value)} 
+                                placeholder="Enter email..." 
+                            />
+                        </div>
+                        <div className="form-control">
+                            <label htmlFor="password">Password</label>
+                            <input 
+                                type="password" 
+                                id="password" 
+                                value={password} 
+                                onChange={(e) => setPassword(e.target.value)} 
+                                placeholder="Enter password..." 
+                            />
+                        </div>
+                        <button className="btn" disabled={loading}>
+                            {loading ? 'Processing...' : (isLogin ? 'Login' : 'Sign Up')}
+                        </button>
+                    </form>
+                    <p className="auth-toggle" onClick={() => { setIsLogin(!isLogin); setError(''); }}>
+                        {isLogin ? "Don't have an account? Sign up" : "Already have an account? Log in"}
+                    </p>
+                </div>
+            );
+        };
+
+        const Balance = ({ transactions, currency }) => {
             const amounts = transactions.map(t => t.amount);
             const total = amounts.reduce((acc, item) => (acc += item), 0).toFixed(2);
             
             return (
                 <div className="balance-card">
                     <h4>Your Balance</h4>
-                    <h1>${total}</h1>
+                    <h1>{currency || '$'}{total}</h1>
                 </div>
             )
         };
 
-        const IncomeExpenses = ({ transactions }) => {
+        const IncomeExpenses = ({ transactions, currency }) => {
             const amounts = transactions.map(t => t.amount);
             const income = amounts.filter(item => item > 0).reduce((acc, item) => (acc += item), 0).toFixed(2);
             const expense = (amounts.filter(item => item < 0).reduce((acc, item) => (acc += item), 0) * -1).toFixed(2);
@@ -48,17 +136,17 @@
                 <div className="inc-exp-container">
                     <div>
                         <h4>Income</h4>
-                        <p className="money plus">+${income}</p>
+                        <p className="money plus">+{currency || '$'}{income}</p>
                     </div>
                     <div>
                         <h4>Expense</h4>
-                        <p className="money minus">-${expense}</p>
+                        <p className="money minus">-{currency || '$'}{expense}</p>
                     </div>
                 </div>
             )
         };
 
-        const TransactionItem = ({ transaction, onDelete }) => {
+        const TransactionItem = ({ transaction, onDelete, currency }) => {
             const sign = transaction.amount < 0 ? '-' : '+';
             const dateStr = new Date(transaction.date).toLocaleDateString();
 
@@ -68,19 +156,19 @@
                         <span>{transaction.text}</span>
                         <span className="date">{dateStr}</span>
                     </div>
-                    <span>{sign}${Math.abs(transaction.amount).toFixed(2)}</span>
+                    <span>{sign}{currency || '$'}{Math.abs(transaction.amount).toFixed(2)}</span>
                     <button onClick={() => onDelete(transaction.id)} className="delete-btn">x</button>
                 </li>
             )
         };
 
-        const TransactionList = ({ transactions, onDelete }) => (
+        const TransactionList = ({ transactions, onDelete, currency }) => (
             <>
                 <h3 className="section-title">History</h3>
                 {transactions.length > 0 ? (
                     <ul className="list">
                         {transactions.map(transaction => (
-                            <TransactionItem key={transaction.id} transaction={transaction} onDelete={onDelete} />
+                            <TransactionItem key={transaction.id} transaction={transaction} onDelete={onDelete} currency={currency} />
                         ))}
                     </ul>
                 ) : (
@@ -89,7 +177,7 @@
             </>
         );
 
-        const AddTransaction = ({ onAdd }) => {
+        const AddTransaction = ({ onAdd, error }) => {
             const [text, setText] = useState('');
             const [amount, setAmount] = useState('');
 
@@ -105,6 +193,7 @@
             return (
                 <>
                     <h3 className="section-title">Add new transaction</h3>
+                    {error && <div className="error-box" style={{marginBottom: '15px'}}>{error}</div>}
                     <form onSubmit={onSubmit}>
                         <div className="form-control">
                             <label htmlFor="text">Description</label>
@@ -136,9 +225,10 @@
             )
         };
 
-        const App = () => {
+        const ExpenseTracker = ({ user }) => {
             const [transactions, setTransactions] = useState([]);
             const [loading, setLoading] = useState(true);
+            const [error, setError] = useState('');
 
             useEffect(() => {
                 const fetchTransactions = async () => {
@@ -156,10 +246,11 @@
 
             const addTransaction = async (transaction) => {
                 try {
+                    setError('');
                     const res = await axios.post('/api/transactions', transaction);
                     setTransactions([res.data, ...transactions]);
                 } catch (err) {
-                    console.error('Error adding transaction:', err);
+                    setError(err.response?.data?.error || 'Failed to add transaction');
                 }
             };
 
@@ -172,18 +263,70 @@
                 }
             };
 
+            if (loading) {
+                return <p style={{textAlign: 'center', color: 'var(--text-secondary)'}}>Loading transactions...</p>;
+            }
+
+            return (
+                <>
+                    <Balance transactions={transactions} currency={user.currency} />
+                    <IncomeExpenses transactions={transactions} currency={user.currency} />
+                    <TransactionList transactions={transactions} onDelete={deleteTransaction} currency={user.currency} />
+                    <AddTransaction onAdd={addTransaction} error={error} />
+                </>
+            );
+        };
+
+        const App = () => {
+            const [user, setUser] = useState(null);
+            const [initializing, setInitializing] = useState(true);
+
+            useEffect(() => {
+                // Check if user is already logged in on load
+                const checkAuth = async () => {
+                    try {
+                        const res = await axios.get('/api/me');
+                        setUser(res.data.user);
+                    } catch (err) {
+                        // Not logged in, that's fine
+                        setUser(null);
+                    } finally {
+                        setInitializing(false);
+                    }
+                };
+                checkAuth();
+            }, []);
+
+            const handleLogout = async () => {
+                try {
+                    await axios.post('/api/logout');
+                    setUser(null);
+                } catch (err) {
+                    console.error('Logout failed', err);
+                }
+            };
+
+            const handleChangeCurrency = async (newCurrency) => {
+                if (!user) return;
+                try {
+                    const res = await axios.patch('/api/user/preferences', { currency: newCurrency });
+                    setUser(res.data.user);
+                } catch (err) {
+                    console.error('Failed to update currency', err);
+                }
+            };
+
+            if (initializing) {
+                return <div className="container" style={{display: 'flex', justifyContent: 'center', marginTop: '50px'}}>Loading...</div>;
+            }
+
             return (
                 <div className="container">
-                    <Header />
-                    {loading ? (
-                        <p style={{textAlign: 'center', color: 'var(--text-secondary)'}}>Loading...</p>
+                    <Header user={user} onLogout={handleLogout} onChangeCurrency={handleChangeCurrency} />
+                    {!user ? (
+                        <AuthForm onLogin={(userData) => setUser(userData)} />
                     ) : (
-                        <>
-                            <Balance transactions={transactions} />
-                            <IncomeExpenses transactions={transactions} />
-                            <TransactionList transactions={transactions} onDelete={deleteTransaction} />
-                            <AddTransaction onAdd={addTransaction} />
-                        </>
+                        <ExpenseTracker user={user} />
                     )}
                 </div>
             );
